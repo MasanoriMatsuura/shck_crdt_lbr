@@ -2,7 +2,7 @@
 
 **Masanori Matsuura
 
-**2025/07/22
+**2026/11/06
 
 clear all
 
@@ -33,30 +33,26 @@ replace hh_dep = hh_size - hh_adlt if hh_dep == . & hh_size != . & hh_adlt != .
 * Replace missing hh_adlt if hh_size and hh_dep are present
 replace hh_adlt = hh_size - hh_dep if hh_adlt == . & hh_size != . & hh_dep != .
 
-* Gender of children aged 6-14
-bysort idno: egen num_boys = sum(co4 == 1 & co5 >= 6 & co5 <= 14)
-bysort idno: egen num_girls = sum(co4 == 2 & co5 >= 6 & co5 <= 14)
+* Gender of children aged 5-14
+bysort idno: egen num_boys = sum(co4 == 1 & co5 >= 5 & co5 <= 14)
+bysort idno: egen num_girls = sum(co4 == 2 & co5 >= 5 & co5 <= 14)
 gen boy = 1 if num_boys > num_girls
 replace boy = 0 if num_boys <= num_girls
-label var boy "More boys(1) or girls(0) aged 6-14"
+label var boy "More boys(1) or girls(0) aged 5-14"
 
-
-* Number of children never attended schools
+*Number of children never attended schools
 tab co12, gen(schl)
-bysort idno: egen nvr_sc = sum(schl1) if co5 < 15 & co5 >= 4
-replace nvr_sc = 0 if nvr_sc ==.
-bysort idno: egen nvr_schl = sum(nvr_sc)
+bysort idno: egen nvr_schl = total(schl1 == 1 & inrange(co5, 5, 14))
 label var nvr_schl "Number of children never attended schools"
 
-recode nvr_schl (0=0)(nonm=1), gen(d_nvr_shl)
+gen byte d_nvr_shl = (nvr_schl > 0)
 label var d_nvr_shl "Children never attended schools"
+
 * Number of children stopped attending schools
-bysort idno: egen stp_sc = sum(schl3) if co5 < 15 & co5 >= 4
-replace stp_sc = 0 if stp_sc ==.
-bysort idno: egen stp_schl = sum(stp_sc)
+bysort idno: egen stp_schl = total(schl3 == 1 & inrange(co5, 5, 14))
 label var stp_schl "Number of children stopped attending schools"
 
-recode stp_schl (0=0)(nonm=1), gen(d_stp_schl)
+gen byte d_stp_schl = (stp_schl > 0)
 label var d_stp_schl "Children stopped attending schools"
 
 * Dummy for children aged 13 and 14
@@ -317,19 +313,40 @@ duplicates drop idno exp_fertilizer d_fertilizer exp_pesticide d_pesticide, forc
 keep idno exp_fertilizer d_fertilizer exp_pesticide d_pesticide
 save input14.dta, replace
 
-**Food security
+**agricultural income
+use $end\q5_1.dta, clear   // または販売モジュール
+* （販売額または生産額の変数を合算）
+bysort idno: egen total_crop_rev = total(co3)
+keep idno total_crop_rev
+duplicates drop idno, force
+save crop_rev14.dta, replace
+** ag cost
+use $end\q4_4_2.dta, clear
+egen exp_ag_all = rowtotal(co2 co3 co4 co5 co6 co7)
+bysort idno: egen total_ag_cost = sum(exp_ag_all)
+keep idno total_ag_cost
+duplicates drop idno, force
+save ag_cost14.dta, replace
+merge 1:1 idno using crop_rev14.dta, nogen
+
+gen ag_income = total_crop_rev - total_ag_cost
+label var ag_income "Agricultural (Crop) Income"
+save aginc14.dta, replace
 
 
 **RCT
 use $end/q_impact_assessment, clear
 keep idno bocd vill hhno unon upzi dist vocd hbcs ysmm ymst q1414 q1415 q1413 q151 q153 q155 q157 q1513 program phase
+decode dist, gen(district)
+replace district = "Gopalganj" if district == "Gopalgonj"
+replace district = "Munshiganj" if district == "Munshigonj"
 save rct14.dta, replace
 
 **weather shocks
 use  rct14, clear
 keep dist upzi
+decode dist, gen(district)
 decode upzi, gen(upazila)
-duplicates drop upzi, force
 replace upazila = "Babuganj" if upazila == "Babugonj"
 replace upazila = "Bakerganj" if upazila == "Bakergonj"
 replace upazila = "Barisal Sadar (Kotwali)" if upazila == "Barisal"
@@ -350,10 +367,13 @@ replace upazila = "Noakhali Sadar (Sudharam)" if upazila == "Noakhali"
 replace upazila = "Baghmara" if upazila == "Bagmara"
 replace upazila = "Kalaroa" if upazila == "Kolaroa"
 replace upazila = "Basail" if upazila == "Bashail"
+replace district = "Gopalganj" if district == "Gopalgonj"
+replace district = "Munshiganj" if district == "Munshigonj"
 replace dist = 3 if upzi == 11 
+duplicates drop upazila, force  //district
 save geo14, replace
 
-use $climate\climate, clear
+/*use $climate\climate, clear
 drop haus1 haman1 hboro1 sdaus1 sdaman1 sdboro1 //sum_aus1_dummy sum_aman1_dummy sum_boro1_dummy // aus1 aman1 boro1
 
 foreach v of varlist haus2 haman2 hboro2 sdaus2 sdaman2 sdboro2 adm3_pcode  {
@@ -380,41 +400,71 @@ merge m:1 upazila using geo14, nogen
 drop if upzi==.
 drop if upazila=="Nawabganj" & district == "Dhaka"
 drop if upazila=="Kachua" & district == "Bagerhat"
-save climate14, replace
+save climate14, replace */
 
 use $climate\climate_year, clear
-drop sd1 ave1 sd1_10yr ave1_10yr sd1_20yr ave1_20yr temp_sd1 temp_ave1 temp_sd1_10yr temp_ave1_10yr temp_sd1_20yr temp_ave1_20yr
+drop sd1 ave1 sd1_10yr ave1_10yr sd1_20yr ave1_20yr temp_sd1 temp_ave1 temp_sd1_10yr temp_ave1_10yr temp_sd1_20yr temp_ave1_20yr temp_var1_20yr temp_var1_10yr sd1_m ave1_m sd1_10yr_m ave1_10yr_m sd1_20yr_m ave1_20yr_m temp_sd1_m temp_ave1_m temp_sd1_10yr_m temp_ave1_10yr_m temp_sd1_20yr_m temp_ave1_20yr_m
 capture drop rain_survey_ave1
 capture rename rain_survey_ave2 rain_survey_ave
 capture label var rain_survey_ave "Survey year rainfall"
 
-foreach v of varlist sd2 ave2 sd2_10yr ave2_10yr sd2_20yr ave2_20yr adm3_pcode adm2_pcode rain_survey_ave {
+capture drop temp_survey_ave1
+capture rename temp_survey_ave2 temp_survey_ave
+capture label var temp_survey_ave "Survey year temperature"
+
+capture drop spei12_survey1
+capture rename spei12_survey2 spei12_survey
+capture label var spei12_survey "Survey year SPEI-12"
+
+foreach v of varlist sd2 ave2 sd2_10yr ave2_10yr sd2_20yr ave2_20yr rain_survey_ave temp_survey_ave spei12_survey {
 	capture confirm string variable `v'
 	if !_rc {
 		replace `v'="0" if `v'=="NA"
 	}
-}
-destring nid lon lat sd2 ave2 sd2_10yr ave2_10yr sd2_20yr ave2_20yr adm3_pcode adm2_pcode id rain_survey_ave, replace
+} //adm3_pcode adm2_pcode 
+destring nid lon lat sd2 ave2 sd2_10yr ave2_10yr sd2_20yr ave2_20yr id rain_survey_ave temp_survey_ave spei12_survey sd2_m ave2_m sd2_10yr_m ave2_10yr_m sd2_20yr_m ave2_20yr_m temp_sd2 temp_ave2 temp_sd2_10yr temp_ave2_10yr temp_sd2_20yr temp_ave2_20yr temp_sd2_m temp_ave2_m temp_sd2_10yr_m temp_ave2_10yr_m temp_sd2_20yr_m temp_ave2_20yr_m, replace ignore("NA")
 
 gen cov_year = (ave2/sd2)
 gen cov_year_10yr = (ave2_10yr/sd2_10yr)
 gen cov_year_20yr = (ave2_20yr/sd2_20yr)
 
+gen cov_month = (ave2_m/sd2_m)
+gen cov_month_10yr = (ave2_10yr_m/sd2_10yr_m)
+gen cov_month_20yr = (ave2_20yr_m/sd2_20yr_m)
+
 gen temp_cov_year = (temp_ave2/temp_sd2)
 gen temp_cov_year_10yr = (temp_ave2_10yr/temp_sd2_10yr)
 gen temp_cov_year_20yr = (temp_ave2_20yr/temp_sd2_20yr)
 
+gen temp_cov_month = (temp_ave2_m/temp_sd2_m)
+gen temp_cov_month_10yr = (temp_ave2_10yr_m/temp_sd2_10yr_m)
+gen temp_cov_month_20yr = (temp_ave2_20yr_m/temp_sd2_20yr_m)
+
 label var cov_year "Rain CoV"
 label var cov_year_10yr "Rain CoV (10yr)"
-label var cov_year_20yr "Rain CoV (20yr)"
+label var cov_year_20yr "Rain CoV 20yr (Year)"
+label var cov_month "Rain CoV (Month)"
+label var cov_month_10yr "Rain CoV 10yr (Month)"
+label var cov_month_20yr "Rain CoV 20yr (Month)"
 label var temp_cov_year "Temp CoV"
 label var temp_cov_year_10yr "Temp CoV (10yr)"
 label var temp_cov_year_20yr "Temp CoV (20yr)"
+label var temp_cov_month "Temp CoV (Month)"
+label var temp_cov_month_10yr "Temp CoV 10yr (Month)"
+label var temp_cov_month_20yr "Temp CoV 20yr (Month)"
 
-merge m:1 upazila using geo12, nogen
+merge m:1 upazila using geo14, nogen
 drop if upzi==.
 drop if upazila=="Nawabganj" & district == "Dhaka"
 drop if upazila=="Kachua" & district == "Bagerhat"
+gen rain_shock = (rain_survey_ave-ave2_20yr)/sd2_20yr
+gen rain_shock_m = (rain_survey_ave/12 - ave2_20yr_m)/sd2_20yr_m
+label var rain_shock_m "Monthly rainfall shock (20yr SD)"
+gen temp_shock = (temp_survey_ave-temp_ave2_20yr)/temp_sd2_20yr
+label var temp_shock "Temperature shock (20yr Year SD)"
+gen temp_shock_m = (temp_survey_ave-temp_ave2_20yr_m)/temp_sd2_20yr_m
+label var temp_shock_m "Monthly temperature shock (20yr SD)"
+
 save climate_year14, replace
 
 **merging
@@ -426,9 +476,10 @@ merge 1:1 idno using rct14, nogen
 merge 1:1 idno using yield14.dta, nogen
 merge 1:1 idno using crop14.dta, nogen
 merge 1:1 idno using input14.dta, nogen
-merge m:1 upzi using climate14, nogen
+merge 1:1 idno using aginc14.dta, nogen
+//merge m:1 upzi using climate14, nogen
 merge m:1 upzi using climate_year14, nogen
-foreach var in crdt_bnk crdt_ng crdt_inf crdt_amt_bnk crdt_amt_ng crdt_amt_inf crdt_accss bcp_uptake bcp_amt chld_w chld_w_f chld_w_n edu_exp d_rice_aus d_jute_aus d_rice_aman d_rice_robi d_rice_boro d_hyv_aus d_hyv_aman d_hyv_robi d_hyv_boro d_hyv exp_fertilizer d_fertilizer exp_pesticide d_pesticide {
+foreach var in crdt_bnk crdt_ng crdt_inf crdt_amt_bnk crdt_amt_ng crdt_amt_inf crdt_accss bcp_uptake bcp_amt chld_w chld_w_f chld_w_n edu_exp d_rice_aus d_jute_aus d_rice_aman d_rice_robi d_rice_boro d_hyv_aus d_hyv_aman d_hyv_robi d_hyv_boro d_hyv exp_fertilizer d_fertilizer exp_pesticide d_pesticide ag_income{
 	replace `var' = 0 if `var' == .
 }
 
